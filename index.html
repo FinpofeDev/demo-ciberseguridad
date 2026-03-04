@@ -10,6 +10,9 @@
     * { margin: 0; padding: 0; box-sizing: border-box; }
     body { background: #0A0E1A; font-family: 'Segoe UI', system-ui, -apple-system, sans-serif; }
     #root { min-height: 100vh; }
+    @keyframes pulse { 0%, 100% { transform: scale(1); opacity: 1; } 50% { transform: scale(1.15); opacity: 0.8; } }
+    @keyframes fadeInUp { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+    button:focus { outline: 2px solid #00D4FF; outline-offset: 2px; }
   </style>
 </head>
 <body>
@@ -18,16 +21,68 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.9/babel.min.js"></script>
   <script type="text/babel">
-    const { useState, useEffect } = React;
+    const { useState, useEffect, useRef } = React;
 
     const CATEGORIES = [
-      { key: "device", label: "📱 Dispositivo", icon: "💻" },
-      { key: "network", label: "🌐 Red y Ubicación", icon: "📍" },
-      { key: "browser", label: "🔍 Navegador", icon: "🌐" },
-      { key: "hardware", label: "⚙️ Hardware", icon: "🖥️" },
-      { key: "behavior", label: "👁️ Comportamiento", icon: "🕵️" },
-      { key: "media", label: "🎤 Sensores y Media", icon: "📷" },
+      { key: "device", label: "📱 Dispositivo" },
+      { key: "network", label: "🌐 Red y Ubicación" },
+      { key: "browser", label: "🔍 Navegador" },
+      { key: "hardware", label: "⚙️ Hardware" },
+      { key: "behavior", label: "👁️ Comportamiento" },
+      { key: "media", label: "🎤 Sensores y Media" },
+      { key: "advanced", label: "🔬 Avanzado" },
+      { key: "blocked", label: "🔒 Lo que NO puede ver" },
+      { key: "hardware_real", label: "💻 Hardware REAL", hidden: true },
     ];
+
+    var HW_LABELS = {
+      equipo_marca: ["Marca del equipo", "high"], equipo_modelo: ["Modelo del equipo", "high"],
+      equipo_serie: ["Numero de serie", "high"], equipo_nombre: ["Nombre del equipo", "high"],
+      equipo_dominio: ["Dominio/Grupo", "medium"], equipo_tipo: ["Tipo de equipo", "medium"],
+      placa_fabricante: ["Placa base (fabricante)", "high"], placa_modelo: ["Placa base (modelo)", "high"],
+      placa_serie: ["Placa base (serie)", "high"],
+      bios_version: ["Version del BIOS", "medium"], bios_fecha: ["Fecha del BIOS", "low"],
+      bios_fabricante: ["Fabricante del BIOS", "low"],
+      so_nombre: ["Sistema operativo", "high"], so_version: ["Version del SO", "medium"],
+      so_build: ["Build del SO", "low"], so_arquitectura: ["Arquitectura", "medium"],
+      so_instalacion: ["Fecha de instalacion", "medium"], so_ultimo_boot: ["Ultimo arranque", "medium"],
+      so_usuario: ["Usuario actual", "high"], so_directorio_windows: ["Directorio Windows", "low"],
+      so_uptime: ["Tiempo encendido", "medium"],
+      cpu_nombre: ["Procesador", "high"], cpu_nucleos_fisicos: ["Nucleos fisicos", "high"],
+      cpu_nucleos_logicos: ["Nucleos logicos", "high"], cpu_velocidad_max: ["Velocidad maxima", "medium"],
+      cpu_socket: ["Socket", "low"], cpu_arquitectura: ["Arquitectura CPU", "low"],
+      ram_total: ["RAM Total REAL", "high"], ram_modulos: ["Modulos de RAM", "high"],
+      ram_slots_usados: ["Slots usados", "medium"],
+      gpu_lista: ["Tarjeta(s) grafica(s)", "high"], gpu_driver: ["Driver de GPU", "medium"],
+      gpu_resolucion: ["Resolucion real GPU", "high"],
+      disco_lista: ["Discos fisicos", "high"], disco_particiones: ["Particiones", "medium"],
+      red_interfaces: ["Interfaces de red + MAC", "high"], red_ips: ["Direcciones IP locales", "high"],
+      red_wifi_ssid: ["Red WiFi conectada", "high"],
+      seguridad_antivirus: ["Antivirus instalado", "high"], seguridad_firewall: ["Firewall", "medium"],
+      software_inicio: ["Programas al inicio", "medium"], software_procesos: ["Procesos activos", "high"],
+      software_instalados: ["Programas instalados", "medium"],
+    };
+
+    function decodeHardwareCode(code) {
+      try {
+        var clean = code.trim();
+        var json = atob(clean);
+        var obj = JSON.parse(json);
+        var items = [];
+        Object.keys(obj).forEach(function(key) {
+          if (key.indexOf("_error") > -1 || !obj[key]) return;
+          var meta = HW_LABELS[key];
+          if (meta) {
+            items.push({ label: meta[0], value: obj[key], danger: meta[1], note: null });
+          } else {
+            items.push({ label: key.replace(/_/g, " "), value: obj[key], danger: "medium", note: null });
+          }
+        });
+        return items;
+      } catch(e) {
+        return null;
+      }
+    }
 
     function getBrowserData() {
       const nav = navigator;
@@ -47,14 +102,13 @@
         const dataUrl = canvas.toDataURL();
         let hash = 0;
         for (let i = 0; i < dataUrl.length; i++) {
-          const char = dataUrl.charCodeAt(i);
-          hash = ((hash << 5) - hash) + char;
+          hash = ((hash << 5) - hash) + dataUrl.charCodeAt(i);
           hash |= 0;
         }
         canvasHash = Math.abs(hash).toString(16).toUpperCase();
       } catch (e) {}
 
-      let webglVendor = "No disponible", webglRenderer = "No disponible";
+      let webglVendor = "No disponible", webglRenderer = "No disponible", webglExtensions = 0;
       try {
         const canvas = document.createElement("canvas");
         const gl = canvas.getContext("webgl") || canvas.getContext("experimental-webgl");
@@ -64,20 +118,23 @@
             webglVendor = gl.getParameter(debugInfo.UNMASKED_VENDOR_WEBGL);
             webglRenderer = gl.getParameter(debugInfo.UNMASKED_RENDERER_WEBGL);
           }
+          webglExtensions = gl.getSupportedExtensions()?.length || 0;
         }
       } catch (e) {}
 
       let audioCtx = "No disponible";
       try {
         const ctx = new (window.AudioContext || window.webkitAudioContext)();
-        audioCtx = `${ctx.sampleRate} Hz | ${ctx.destination.maxChannelCount} canales`;
+        audioCtx = ctx.sampleRate + " Hz | " + ctx.destination.maxChannelCount + " canales";
         ctx.close();
       } catch (e) {}
 
       const conn = nav.connection || nav.mozConnection || nav.webkitConnection;
       const darkMode = w.matchMedia && w.matchMedia("(prefers-color-scheme: dark)").matches;
+      const reducedMotion = w.matchMedia && w.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      const highContrast = w.matchMedia && w.matchMedia("(prefers-contrast: high)").matches;
 
-      const testFonts = ["Arial", "Courier New", "Georgia", "Times New Roman", "Verdana", "Comic Sans MS", "Impact", "Trebuchet MS", "Palatino", "Lucida Console"];
+      const testFonts = ["Arial","Courier New","Georgia","Times New Roman","Verdana","Comic Sans MS","Impact","Trebuchet MS","Palatino","Lucida Console","Segoe UI","Tahoma","Helvetica","Futura","Garamond","Book Antiqua"];
       const detectedFonts = [];
       try {
         const canvas = document.createElement("canvas");
@@ -85,343 +142,585 @@
         const testStr = "mmmmmmmmmmlli";
         ctx.font = "72px monospace";
         const baseWidth = ctx.measureText(testStr).width;
-        testFonts.forEach((f) => {
-          ctx.font = `72px '${f}', monospace`;
+        testFonts.forEach(function(f) {
+          ctx.font = "72px '" + f + "', monospace";
           if (ctx.measureText(testStr).width !== baseWidth) detectedFonts.push(f);
         });
       } catch (e) {}
 
+      let pageLoadTime = "No disponible";
+      try {
+        const perf = performance.getEntriesByType("navigation")[0];
+        if (perf) pageLoadTime = Math.round(perf.loadEventEnd - perf.startTime) + " ms";
+      } catch (e) {}
+
+      const tzOptions = Intl.DateTimeFormat().resolvedOptions();
+      let orientAngle = "No disponible";
+      try { orientAngle = screen.orientation.angle + "\u00B0"; } catch(e) {}
+
       return {
         device: [
-          { label: "Sistema Operativo", value: nav.platform || "Desconocido", danger: "high" },
-          { label: "User Agent completo", value: nav.userAgent, danger: "high" },
-          { label: "Resolución de pantalla", value: `${scr.width} × ${scr.height} px`, danger: "medium" },
-          { label: "Pantalla disponible", value: `${scr.availWidth} × ${scr.availHeight} px`, danger: "low" },
-          { label: "Profundidad de color", value: `${scr.colorDepth} bits`, danger: "low" },
-          { label: "Pixel Ratio (densidad)", value: `${w.devicePixelRatio}x`, danger: "medium" },
-          { label: "Orientación", value: scr.orientation ? scr.orientation.type : "No disponible", danger: "low" },
-          { label: "Modo oscuro activado", value: darkMode ? "✅ Sí" : "❌ No", danger: "medium" },
-          { label: "Pantalla táctil", value: nav.maxTouchPoints > 0 ? `✅ Sí (${nav.maxTouchPoints} puntos)` : "❌ No", danger: "medium" },
+          { label: "Sistema Operativo", value: nav.platform || "Desconocido", danger: "high", note: "Identifica tu tipo de dispositivo" },
+          { label: "User Agent completo", value: nav.userAgent, danger: "high", note: "Versi\u00F3n exacta de tu navegador y SO" },
+          { label: "Resoluci\u00F3n de pantalla", value: scr.width + " \u00D7 " + scr.height + " px", danger: "medium", note: "Resoluci\u00F3n l\u00F3gica (ajustada por escala del SO, ej: 150%)" },
+          { label: "Resoluci\u00F3n real estimada", value: Math.round(scr.width * w.devicePixelRatio) + " \u00D7 " + Math.round(scr.height * w.devicePixelRatio) + " px", danger: "high", note: "Resoluci\u00F3n f\u00EDsica real del panel" },
+          { label: "Pixel Ratio (escala)", value: w.devicePixelRatio + "x", danger: "medium", note: "Indica si usas escala 125%, 150%, etc." },
+          { label: "Profundidad de color", value: scr.colorDepth + " bits", danger: "low" },
+          { label: "\u00C1ngulo de orientaci\u00F3n", value: orientAngle, danger: "low" },
+          { label: "Modo oscuro", value: darkMode ? "\u2705 Activado" : "\u274C Desactivado", danger: "medium", note: "Preferencia personal del usuario" },
+          { label: "Movimiento reducido", value: reducedMotion ? "\u2705 Activado" : "\u274C No", danger: "low" },
+          { label: "Alto contraste", value: highContrast ? "\u2705 Activado" : "\u274C No", danger: "low" },
+          { label: "Pantalla t\u00E1ctil", value: nav.maxTouchPoints > 0 ? "\u2705 S\u00ED (" + nav.maxTouchPoints + " puntos)" : "\u274C No", danger: "medium" },
         ],
         network: [
-          { label: "Idioma principal", value: nav.language, danger: "high" },
+          { label: "Idioma principal", value: nav.language, danger: "high", note: "Revela tu pa\u00EDs e idioma nativo" },
           { label: "Todos los idiomas", value: (nav.languages || []).join(", "), danger: "medium" },
-          { label: "Zona horaria", value: Intl.DateTimeFormat().resolvedOptions().timeZone, danger: "high" },
-          { label: "Offset UTC", value: `UTC${new Date().getTimezoneOffset() > 0 ? "-" : "+"}${Math.abs(new Date().getTimezoneOffset() / 60)}`, danger: "medium" },
-          { label: "Conexión en línea", value: nav.onLine ? "✅ Conectado" : "❌ Desconectado", danger: "low" },
-          { label: "Tipo de conexión", value: conn ? (conn.effectiveType || "Desconocido") : "No disponible", danger: "high" },
-          { label: "Ancho de banda estimado", value: conn ? `~${conn.downlink} Mbps` : "No disponible", danger: "medium" },
-          { label: "Ahorro de datos", value: conn ? (conn.saveData ? "✅ Activado" : "❌ No") : "No disponible", danger: "low" },
-          { label: "Cookies habilitadas", value: nav.cookieEnabled ? "✅ Sí" : "❌ No", danger: "high" },
-          { label: "Do Not Track", value: nav.doNotTrack === "1" ? "✅ Activado" : "❌ Desactivado", danger: "medium" },
+          { label: "Zona horaria", value: tzOptions.timeZone, danger: "high", note: "Ubica tu ciudad con precisi\u00F3n" },
+          { label: "Offset UTC", value: "UTC" + (new Date().getTimezoneOffset() > 0 ? "-" : "+") + Math.abs(new Date().getTimezoneOffset() / 60), danger: "medium" },
+          { label: "Calendario", value: tzOptions.calendar || "gregoriano", danger: "low" },
+          { label: "Conexi\u00F3n en l\u00EDnea", value: nav.onLine ? "\u2705 Conectado" : "\u274C Desconectado", danger: "low" },
+          { label: "Tipo de conexi\u00F3n", value: conn ? (conn.effectiveType || "Desconocido") : "No disponible", danger: "high", note: "WiFi, 4G, 3G... revela tu entorno" },
+          { label: "Ancho de banda", value: conn ? "~" + conn.downlink + " Mbps" : "No disponible", danger: "medium" },
+          { label: "Latencia estimada", value: conn ? "~" + conn.rtt + " ms" : "No disponible", danger: "medium", note: "Indica distancia al servidor" },
+          { label: "Ahorro de datos", value: conn ? (conn.saveData ? "\u2705 Activado" : "\u274C No") : "No disponible", danger: "low" },
+          { label: "Cookies habilitadas", value: nav.cookieEnabled ? "\u2705 S\u00ED" : "\u274C No", danger: "high" },
+          { label: "Do Not Track", value: nav.doNotTrack === "1" ? "\u2705 Activado" : "\u274C Desactivado", danger: "medium" },
         ],
         browser: [
           { label: "Nombre del navegador", value: nav.appName, danger: "medium" },
-          { label: "Versión", value: (nav.appVersion || "").substring(0, 60) + "...", danger: "medium" },
+          { label: "Versi\u00F3n", value: (nav.appVersion || "").substring(0, 80), danger: "medium" },
           { label: "Motor de renderizado", value: nav.product || "Desconocido", danger: "low" },
-          { label: "Número de CPUs lógicas", value: nav.hardwareConcurrency || "No disponible", danger: "high" },
-          { label: "Memoria RAM (aprox.)", value: nav.deviceMemory ? `${nav.deviceMemory} GB` : "No disponible", danger: "high" },
-          { label: "Almacenamiento local", value: typeof localStorage !== "undefined" ? "✅ Disponible" : "❌ No", danger: "medium" },
-          { label: "IndexedDB", value: typeof indexedDB !== "undefined" ? "✅ Disponible" : "❌ No", danger: "low" },
-          { label: "Service Workers", value: "serviceWorker" in nav ? "✅ Soportados" : "❌ No", danger: "low" },
-          { label: "WebSockets", value: "WebSocket" in w ? "✅ Soportados" : "❌ No", danger: "low" },
+          { label: "CPUs l\u00F3gicas", value: nav.hardwareConcurrency ? nav.hardwareConcurrency + " n\u00FAcleos" : "No disponible", danger: "high", note: "Ayuda a identificar tu modelo de procesador" },
+          { label: "Memoria RAM (aprox.)", value: nav.deviceMemory ? nav.deviceMemory + " GB" : "No disponible", danger: "high", note: "Redondeado por privacidad (m\u00E1x 8 GB reportado aunque tengas 32)" },
+          { label: "Memoria JS usada", value: (function() { try { return performance.memory ? Math.round(performance.memory.usedJSHeapSize/1048576) + " / " + Math.round(performance.memory.jsHeapSizeLimit/1048576) + " MB" : "No disponible"; } catch(e) { return "No disponible"; }})(), danger: "medium" },
+          { label: "PDF viewer integrado", value: nav.pdfViewerEnabled !== undefined ? (nav.pdfViewerEnabled ? "\u2705 S\u00ED" : "\u274C No") : "No disponible", danger: "low" },
+          { label: "Almacenamiento local", value: typeof localStorage !== "undefined" ? "\u2705 Disponible" : "\u274C No", danger: "medium" },
+          { label: "IndexedDB", value: typeof indexedDB !== "undefined" ? "\u2705 Disponible" : "\u274C No", danger: "low" },
+          { label: "Service Workers", value: "serviceWorker" in nav ? "\u2705 Soportados" : "\u274C No", danger: "low" },
+          { label: "WebRTC", value: "RTCPeerConnection" in w ? "\u2705 Disponible (puede filtrar IP local)" : "\u274C No", danger: "high", note: "Puede revelar tu IP real incluso con VPN" },
         ],
         hardware: [
-          { label: "GPU (fabricante)", value: webglVendor, danger: "high" },
-          { label: "GPU (modelo)", value: webglRenderer, danger: "high" },
-          { label: "Canvas fingerprint", value: `#${canvasHash}`, danger: "high" },
-          { label: "Audio fingerprint", value: audioCtx, danger: "high" },
-          { label: "Fuentes detectadas", value: detectedFonts.length > 0 ? detectedFonts.join(", ") : "Detección bloqueada", danger: "high" },
-          { label: "Soporte WebGL", value: (() => { try { return document.createElement("canvas").getContext("webgl") ? "✅ Sí" : "❌ No"; } catch(e) { return "❌ No"; } })(), danger: "low" },
-          { label: "Soporte WebGL2", value: (() => { try { return document.createElement("canvas").getContext("webgl2") ? "✅ Sí" : "❌ No"; } catch(e) { return "❌ No"; } })(), danger: "low" },
+          { label: "GPU (fabricante)", value: webglVendor, danger: "high", note: "Identifica marca de tu tarjeta gr\u00E1fica" },
+          { label: "GPU (modelo)", value: webglRenderer, danger: "high", note: "Modelo exacto de tu GPU" },
+          { label: "Extensiones WebGL", value: webglExtensions + " extensiones soportadas", danger: "medium", note: "Combinaci\u00F3n casi \u00FAnica por dispositivo" },
+          { label: "Canvas fingerprint", value: "#" + canvasHash, danger: "high", note: "Huella \u00DANICA generada por tu GPU + drivers" },
+          { label: "Audio fingerprint", value: audioCtx, danger: "high", note: "Huella basada en c\u00F3mo tu hardware procesa audio" },
+          { label: "Fuentes detectadas", value: detectedFonts.length > 0 ? detectedFonts.length + " fuentes: " + detectedFonts.join(", ") : "Detecci\u00F3n bloqueada", danger: "high", note: "Las fuentes instaladas son casi \u00FAnicas por equipo" },
+          { label: "WebGL soportado", value: (function() { try { return document.createElement("canvas").getContext("webgl") ? "\u2705 S\u00ED" : "\u274C No"; } catch(e) { return "\u274C No"; } })(), danger: "low" },
+          { label: "WebGL2 soportado", value: (function() { try { return document.createElement("canvas").getContext("webgl2") ? "\u2705 S\u00ED" : "\u274C No"; } catch(e) { return "\u274C No"; } })(), danger: "low" },
+          { label: "WebGPU soportado", value: "gpu" in nav ? "\u2705 S\u00ED (API nueva)" : "\u274C No", danger: "low" },
         ],
         behavior: [
-          { label: "Tamaño de ventana", value: `${w.innerWidth} × ${w.innerHeight} px`, danger: "medium" },
-          { label: "Posición de ventana", value: `X: ${w.screenX}, Y: ${w.screenY}`, danger: "medium" },
-          { label: "Barra de scroll", value: `${w.scrollX}, ${w.scrollY}`, danger: "low" },
-          { label: "Historial de páginas", value: `${w.history.length} entradas`, danger: "high" },
-          { label: "Portapapeles API", value: nav.clipboard ? "✅ Accesible" : "❌ No", danger: "high" },
-          { label: "Notificaciones", value: "Notification" in w ? `Estado: ${Notification.permission}` : "No soportadas", danger: "medium" },
-          { label: "Geolocalización API", value: "geolocation" in nav ? "✅ Disponible (requiere permiso)" : "❌ No", danger: "high" },
-          { label: "Bluetooth API", value: "bluetooth" in nav ? "✅ Disponible" : "❌ No disponible", danger: "medium" },
-          { label: "USB API", value: "usb" in nav ? "✅ Disponible" : "❌ No disponible", danger: "medium" },
+          { label: "Tama\u00F1o de ventana", value: w.innerWidth + " \u00D7 " + w.innerHeight + " px", danger: "medium", note: "Var\u00EDa si tienes barras de herramientas" },
+          { label: "Posici\u00F3n de ventana", value: "X: " + w.screenX + ", Y: " + w.screenY, danger: "medium" },
+          { label: "Tama\u00F1o exterior", value: w.outerWidth + " \u00D7 " + w.outerHeight + " px", danger: "medium" },
+          { label: "Historial de p\u00E1ginas", value: w.history.length + " entradas", danger: "high", note: "Cu\u00E1ntas p\u00E1ginas has visitado en esta pesta\u00F1a" },
+          { label: "Portapapeles API", value: nav.clipboard ? "\u2705 Accesible" : "\u274C No", danger: "high", note: "Podr\u00EDa leer lo que copiaste" },
+          { label: "Notificaciones", value: "Notification" in w ? "Estado: " + Notification.permission : "No soportadas", danger: "medium" },
+          { label: "Geolocalizaci\u00F3n API", value: "geolocation" in nav ? "\u2705 Disponible (requiere permiso)" : "\u274C No", danger: "high" },
+          { label: "Bluetooth API", value: "bluetooth" in nav ? "\u2705 Disponible" : "\u274C No disponible", danger: "medium" },
+          { label: "USB API", value: "usb" in nav ? "\u2705 Disponible" : "\u274C No disponible", danger: "medium" },
+          { label: "Hora local exacta", value: new Date().toLocaleString("es-MX"), danger: "medium" },
+          { label: "Tiempo cargando p\u00E1gina", value: pageLoadTime, danger: "low" },
         ],
         media: [
-          { label: "Cámara disponible", value: "mediaDevices" in nav ? "✅ API accesible (requiere permiso)" : "❌ No", danger: "high" },
-          { label: "Micrófono disponible", value: "mediaDevices" in nav ? "✅ API accesible (requiere permiso)" : "❌ No", danger: "high" },
-          { label: "Acelerómetro", value: "Accelerometer" in w ? "✅ Disponible" : "❌ No disponible", danger: "medium" },
-          { label: "Giroscopio", value: "Gyroscope" in w ? "✅ Disponible" : "❌ No disponible", danger: "medium" },
-          { label: "Gamepad API", value: "getGamepads" in nav ? "✅ Disponible" : "❌ No", danger: "low" },
-          { label: "Speech Recognition", value: "webkitSpeechRecognition" in w || "SpeechRecognition" in w ? "✅ Disponible" : "❌ No", danger: "medium" },
-          { label: "Vibración API", value: "vibrate" in nav ? "✅ Disponible" : "❌ No", danger: "low" },
+          { label: "C\u00E1mara", value: "mediaDevices" in nav ? "\u2705 API accesible" : "\u274C No", danger: "high", note: "Con permiso, accede a tu c\u00E1mara" },
+          { label: "Micr\u00F3fono", value: "mediaDevices" in nav ? "\u2705 API accesible" : "\u274C No", danger: "high", note: "Con permiso, graba audio" },
+          { label: "Compartir pantalla", value: "getDisplayMedia" in (nav.mediaDevices || {}) ? "\u2705 API accesible" : "\u274C No", danger: "high", note: "Con permiso, captura tu pantalla" },
+          { label: "Aceler\u00F3metro", value: "Accelerometer" in w ? "\u2705 Disponible" : "\u274C No disponible", danger: "medium" },
+          { label: "Giroscopio", value: "Gyroscope" in w ? "\u2705 Disponible" : "\u274C No disponible", danger: "medium" },
+          { label: "Sensor de luz", value: "AmbientLightSensor" in w ? "\u2705 Disponible" : "\u274C No disponible", danger: "medium", note: "Detecta si est\u00E1s en luz u oscuridad" },
+          { label: "Gamepad", value: "getGamepads" in nav ? "\u2705 Disponible" : "\u274C No", danger: "low" },
+          { label: "Speech Recognition", value: "webkitSpeechRecognition" in w || "SpeechRecognition" in w ? "\u2705 Disponible" : "\u274C No", danger: "medium" },
+          { label: "Vibraci\u00F3n", value: "vibrate" in nav ? "\u2705 Disponible" : "\u274C No", danger: "low" },
+          { label: "MIDI (instrumentos)", value: "requestMIDIAccess" in nav ? "\u2705 Disponible" : "\u274C No", danger: "low" },
+        ],
+        advanced: [
+          { label: "ID \u00FAnico combinado", value: canvasHash + "-" + (nav.hardwareConcurrency || "?") + "-" + scr.colorDepth + "-" + webglExtensions, danger: "high", note: "Combinaci\u00F3n que te identifica entre millones" },
+          { label: "Entrop\u00EDa estimada", value: "~" + Math.round(Math.log2(detectedFonts.length + 1) + Math.log2(webglExtensions + 1) + Math.log2((nav.hardwareConcurrency || 4)) + Math.log2(scr.colorDepth) + 15) + " bits", danger: "high", note: "Entre m\u00E1s bits, m\u00E1s \u00FAnico eres" },
+          { label: "Plugins del navegador", value: nav.plugins ? nav.plugins.length + " detectados" : "0", danger: "medium" },
+          { label: "Codecs de video", value: (function() { try { var v = document.createElement("video"); var codecs = []; if(v.canPlayType('video/mp4; codecs="avc1.42E01E"')) codecs.push("H.264"); if(v.canPlayType('video/webm; codecs="vp9"')) codecs.push("VP9"); if(v.canPlayType('video/mp4; codecs="av01.0.01M.08"')) codecs.push("AV1"); if(v.canPlayType('video/webm; codecs="vp8"')) codecs.push("VP8"); return codecs.join(", ") || "Ninguno"; } catch(e) { return "Error"; }})(), danger: "medium", note: "Los codecs soportados var\u00EDan por dispositivo" },
+          { label: "Codecs de audio", value: (function() { try { var a = document.createElement("audio"); var codecs = []; if(a.canPlayType('audio/mp4; codecs="mp4a.40.2"')) codecs.push("AAC"); if(a.canPlayType('audio/ogg; codecs="vorbis"')) codecs.push("Vorbis"); if(a.canPlayType('audio/ogg; codecs="opus"')) codecs.push("Opus"); if(a.canPlayType('audio/mpeg')) codecs.push("MP3"); if(a.canPlayType('audio/flac')) codecs.push("FLAC"); return codecs.join(", ") || "Ninguno"; } catch(e) { return "Error"; }})(), danger: "medium" },
+          { label: "WebAssembly", value: typeof WebAssembly !== "undefined" ? "\u2705 Soportado" : "\u274C No", danger: "low" },
+          { label: "SharedArrayBuffer", value: typeof SharedArrayBuffer !== "undefined" ? "\u2705 S\u00ED" : "\u274C No", danger: "low" },
+        ],
+        blocked: [
+          { label: "N\u00FAmero de serie del equipo", value: "\uD83D\uDEE1\uFE0F BLOQUEADO \u2014 solo accesible con software local", danger: "blocked", note: "Un script de PowerShell s\u00ED puede verlo" },
+          { label: "Marca y modelo exacto del PC", value: "\uD83D\uDEE1\uFE0F BLOQUEADO \u2014 requiere acceso al sistema", danger: "blocked", note: "Ejemplo: 'Dell Latitude 5540'" },
+          { label: "Modelo de placa base", value: "\uD83D\uDEE1\uFE0F BLOQUEADO \u2014 hardware interno protegido", danger: "blocked" },
+          { label: "RAM real exacta", value: "\uD83D\uDEE1\uFE0F BLOQUEADO \u2014 el navegador solo reporta aprox. (m\u00E1x 8 GB)", danger: "blocked", note: "Tu PC puede tener 16 o 32 GB pero el navegador nunca dice m\u00E1s de 8" },
+          { label: "Tipo de disco (SSD/HDD)", value: "\uD83D\uDEE1\uFE0F BLOQUEADO \u2014 informaci\u00F3n del sistema de archivos", danger: "blocked" },
+          { label: "Direcciones MAC reales", value: "\uD83D\uDEE1\uFE0F BLOQUEADO \u2014 la red interna est\u00E1 protegida", danger: "blocked", note: "Tu MAC identifica tu tarjeta de red de forma \u00FAnica" },
+          { label: "Procesos en ejecuci\u00F3n", value: "\uD83D\uDEE1\uFE0F BLOQUEADO \u2014 el navegador no ve otros programas", danger: "blocked", note: "Apps como TEMU S\u00CD acceden a esto en Android" },
+          { label: "Archivos del sistema", value: "\uD83D\uDEE1\uFE0F BLOQUEADO \u2014 sandbox del navegador lo impide", danger: "blocked" },
+          { label: "Informaci\u00F3n del BIOS", value: "\uD83D\uDEE1\uFE0F BLOQUEADO \u2014 firmware inaccesible desde web", danger: "blocked" },
+          { label: "Contrase\u00F1as guardadas", value: "\uD83D\uDEE1\uFE0F BLOQUEADO \u2014 cifradas por el navegador", danger: "blocked" },
+          { label: "Otros dispositivos en tu red", value: "\uD83D\uDEE1\uFE0F BLOQUEADO \u2014 escaneo de red no permitido", danger: "blocked" },
         ],
       };
     }
 
-    function DangerBadge({ level }) {
-      const colors = {
+    function getAsyncData() {
+      return new Promise(function(resolve) {
+        var extras = [];
+        var promises = [];
+
+        // Battery
+        if (navigator.getBattery) {
+          promises.push(
+            navigator.getBattery().then(function(bat) {
+              extras.push({ label: "Nivel de bater\u00EDa", value: Math.round(bat.level * 100) + "%", danger: "high", note: "Sin pedir permiso sabe tu nivel de bater\u00EDa" });
+              extras.push({ label: "Cargando", value: bat.charging ? "\u2705 S\u00ED (conectado)" : "\u274C No (usando bater\u00EDa)", danger: "medium" });
+              if (!bat.charging && bat.dischargingTime !== Infinity) {
+                extras.push({ label: "Tiempo restante", value: "~" + Math.round(bat.dischargingTime / 60) + " min", danger: "medium" });
+              }
+            }).catch(function() {})
+          );
+        }
+
+        // Storage
+        if (navigator.storage && navigator.storage.estimate) {
+          promises.push(
+            navigator.storage.estimate().then(function(est) {
+              var usedMB = Math.round(est.usage / 1048576);
+              var totalGB = (est.quota / 1073741824).toFixed(1);
+              extras.push({ label: "Almacenamiento del navegador", value: usedMB + " MB usados / " + totalGB + " GB disponibles", danger: "medium", note: "Indica espacio libre en tu disco" });
+            }).catch(function() {})
+          );
+        }
+
+        // Media devices
+        if (navigator.mediaDevices && navigator.mediaDevices.enumerateDevices) {
+          promises.push(
+            navigator.mediaDevices.enumerateDevices().then(function(devices) {
+              var cameras = devices.filter(function(d) { return d.kind === "videoinput"; }).length;
+              var mics = devices.filter(function(d) { return d.kind === "audioinput"; }).length;
+              var speakers = devices.filter(function(d) { return d.kind === "audiooutput"; }).length;
+              extras.push({ label: "C\u00E1maras detectadas", value: cameras + " c\u00E1mara(s)", danger: "high", note: "Sabe cu\u00E1ntas c\u00E1maras tiene tu dispositivo" });
+              extras.push({ label: "Micr\u00F3fonos detectados", value: mics + " micr\u00F3fono(s)", danger: "high" });
+              extras.push({ label: "Salidas de audio", value: speakers + " dispositivo(s)", danger: "medium" });
+            }).catch(function() {})
+          );
+        }
+
+        // Permissions
+        var permChecks = ["camera", "microphone", "geolocation", "notifications"];
+        var permResults = [];
+        var permPromises = permChecks.map(function(p) {
+          return navigator.permissions.query({ name: p }).then(function(result) {
+            permResults.push(p + ": " + result.state);
+          }).catch(function() {});
+        });
+        promises.push(Promise.all(permPromises).then(function() {
+          if (permResults.length > 0) {
+            extras.push({ label: "Estado de permisos", value: permResults.join(" | "), danger: "high", note: "Sabe qu\u00E9 permisos has dado a otros sitios" });
+          }
+        }));
+
+        Promise.all(promises).then(function() { resolve(extras); });
+      });
+    }
+
+    function DangerBadge(props) {
+      var colors = {
         high: { bg: "#FF3B3B20", border: "#FF3B3B", text: "#FF3B3B", label: "ALTO" },
         medium: { bg: "#FFB82E20", border: "#FFB82E", text: "#FFB82E", label: "MEDIO" },
         low: { bg: "#00D4FF20", border: "#00D4FF", text: "#00D4FF", label: "BAJO" },
+        blocked: { bg: "#10B98120", border: "#10B981", text: "#10B981", label: "PROTEGIDO" },
       };
-      const c = colors[level] || colors.low;
-      return (
-        <span style={{
-          background: c.bg, border: `1px solid ${c.border}`, color: c.text,
-          padding: "2px 8px", borderRadius: "4px", fontSize: "10px",
-          fontWeight: 700, letterSpacing: "0.5px", whiteSpace: "nowrap",
-        }}>
-          {c.label}
-        </span>
-      );
+      var c = colors[props.level] || colors.low;
+      return React.createElement("span", { style: {
+        background: c.bg, border: "1px solid " + c.border, color: c.text,
+        padding: "2px 8px", borderRadius: "4px", fontSize: "10px",
+        fontWeight: 700, letterSpacing: "0.5px", whiteSpace: "nowrap",
+      }}, c.label);
     }
 
-    function DataRow({ item, index, revealed }) {
-      return (
-        <div style={{
-          display: "flex", alignItems: "center", gap: "12px",
+    function DataRow(props) {
+      var item = props.item, index = props.index, revealed = props.revealed;
+      var ref = useState(false);
+      var showNote = ref[0], setShowNote = ref[1];
+      return React.createElement("div", {
+        onClick: function() { if (item.note) setShowNote(!showNote); },
+        style: {
           padding: "10px 16px",
           background: index % 2 === 0 ? "rgba(255,255,255,0.02)" : "transparent",
           borderRadius: "6px",
           opacity: revealed ? 1 : 0,
           transform: revealed ? "translateX(0)" : "translateX(-20px)",
-          transition: `all 0.4s ease ${index * 0.07}s`,
-          flexWrap: "wrap",
-        }}>
-          <DangerBadge level={item.danger} />
-          <span style={{ color: "#94A3B8", fontSize: "13px", minWidth: "160px", flexShrink: 0 }}>
-            {item.label}
-          </span>
-          <span style={{
-            color: "#E2E8F0", fontSize: "13px",
-            fontFamily: "'Courier New', monospace",
+          transition: "all 0.4s ease " + (index * 0.05) + "s",
+          cursor: item.note ? "pointer" : "default",
+        }
+      },
+        React.createElement("div", { style: { display: "flex", alignItems: "center", gap: "12px", flexWrap: "wrap" }},
+          React.createElement(DangerBadge, { level: item.danger }),
+          React.createElement("span", { style: { color: "#94A3B8", fontSize: "13px", minWidth: "160px", flexShrink: 0 }},
+            item.label,
+            item.note ? React.createElement("span", { style: { color: "#475569", marginLeft: "4px" }}, " \u24D8") : null
+          ),
+          React.createElement("span", { style: {
+            color: item.danger === "blocked" ? "#10B981" : "#E2E8F0",
+            fontSize: "13px", fontFamily: "'Courier New', monospace",
             wordBreak: "break-all", flex: 1, minWidth: "100px",
-          }}>
-            {item.value?.toString() || "N/A"}
-          </span>
-        </div>
+          }}, item.value ? item.value.toString() : "N/A")
+        ),
+        showNote && item.note ? React.createElement("div", { style: {
+          marginTop: "6px", marginLeft: "78px", padding: "6px 12px",
+          background: "rgba(0,212,255,0.08)", borderRadius: "4px",
+          fontSize: "12px", color: "#00D4FF", borderLeft: "2px solid #00D4FF",
+          animation: "fadeInUp 0.2s ease",
+        }}, "\uD83D\uDCA1 " + item.note) : null
       );
     }
 
     function App() {
-      const [phase, setPhase] = useState("landing");
-      const [scanProgress, setScanProgress] = useState(0);
-      const [scanText, setScanText] = useState("");
-      const [data, setData] = useState(null);
-      const [activeCategory, setActiveCategory] = useState("device");
-      const [revealed, setRevealed] = useState(false);
-      const [totalItems, setTotalItems] = useState(0);
-      const [highDangerCount, setHighDangerCount] = useState(0);
+      var phaseState = useState("landing");
+      var phase = phaseState[0], setPhase = phaseState[1];
+      var progressState = useState(0);
+      var scanProgress = progressState[0], setScanProgress = progressState[1];
+      var textState = useState("");
+      var scanText = textState[0], setScanText = textState[1];
+      var dataState = useState(null);
+      var data = dataState[0], setData = dataState[1];
+      var catState = useState("device");
+      var activeCategory = catState[0], setActiveCategory = catState[1];
+      var revState = useState(false);
+      var revealed = revState[0], setRevealed = revState[1];
+      var totalState = useState(0);
+      var totalItems = totalState[0], setTotalItems = totalState[1];
+      var highState = useState(0);
+      var highDangerCount = highState[0], setHighDangerCount = highState[1];
+      var hwState = useState(null);
+      var hwData = hwState[0], setHwData = hwState[1];
+      var pasteState = useState(false);
+      var showPaste = pasteState[0], setShowPaste = pasteState[1];
+      var inputState = useState("");
+      var pasteInput = inputState[0], setPasteInput = inputState[1];
+      var hwErrorState = useState("");
+      var hwError = hwErrorState[0], setHwError = hwErrorState[1];
 
-      const startScan = () => {
+      function handlePasteSubmit() {
+        if (!pasteInput.trim()) return;
+        var decoded = decodeHardwareCode(pasteInput);
+        if (decoded && decoded.length > 0) {
+          setHwData(decoded);
+          setShowPaste(false);
+          setHwError("");
+          setActiveCategory("hardware_real");
+          setRevealed(false);
+          setTimeout(function() { setRevealed(true); }, 100);
+        } else {
+          setHwError("Codigo invalido. Asegurate de copiar el codigo completo del script.");
+        }
+      }
+
+      function startScan() {
         setPhase("scanning");
-        const scanMessages = [
-          "Identificando sistema operativo...",
-          "Leyendo configuración del navegador...",
+        var scanMessages = [
+          "Identificando sistema operativo y dispositivo...",
+          "Leyendo configuraci\u00F3n del navegador...",
           "Detectando hardware (GPU, CPU, RAM)...",
           "Generando huella digital del canvas...",
-          "Analizando conexión de red...",
-          "Escaneando APIs disponibles...",
-          "Detectando sensores del dispositivo...",
+          "Analizando conexi\u00F3n de red y latencia...",
+          "Consultando estado de bater\u00EDa...",
+          "Enumerando dispositivos multimedia...",
+          "Escaneando APIs y permisos disponibles...",
+          "Detectando sensores y codecs...",
           "Extrayendo fuentes instaladas...",
           "Generando fingerprint de audio...",
+          "Verificando almacenamiento disponible...",
           "Compilando reporte final...",
         ];
-        let step = 0;
-        const interval = setInterval(() => {
+        var step = 0;
+        var interval = setInterval(function() {
           if (step < scanMessages.length) {
             setScanText(scanMessages[step]);
             setScanProgress(((step + 1) / scanMessages.length) * 100);
             step++;
           } else {
             clearInterval(interval);
-            const browserData = getBrowserData();
-            setData(browserData);
-            let total = 0, highCount = 0;
-            Object.values(browserData).forEach((items) => {
-              total += items.length;
-              items.forEach((item) => { if (item.danger === "high") highCount++; });
+            var browserData = getBrowserData();
+            getAsyncData().then(function(extras) {
+              if (extras.length > 0) {
+                browserData.advanced = extras.concat(browserData.advanced);
+              }
+              setData(browserData);
+              var total = 0, highCount = 0;
+              Object.keys(browserData).forEach(function(key) {
+                if (key !== "blocked") {
+                  total += browserData[key].length;
+                  browserData[key].forEach(function(item) { if (item.danger === "high") highCount++; });
+                }
+              });
+              setTotalItems(total);
+              setHighDangerCount(highCount);
+              setTimeout(function() {
+                setPhase("results");
+                setTimeout(function() { setRevealed(true); }, 300);
+              }, 500);
             });
-            setTotalItems(total);
-            setHighDangerCount(highCount);
-            setTimeout(() => {
-              setPhase("results");
-              setTimeout(() => setRevealed(true), 300);
-            }, 500);
           }
-        }, 400);
-      };
+        }, 350);
+      }
 
       if (phase === "landing") {
-        return (
-          <div style={{
-            minHeight: "100vh",
-            background: "linear-gradient(135deg, #0A0E1A 0%, #1A1F36 50%, #0A0E1A 100%)",
-            display: "flex", flexDirection: "column", alignItems: "center",
-            justifyContent: "center", padding: "20px",
-          }}>
-            <div style={{ textAlign: "center", maxWidth: "600px" }}>
-              <div style={{ fontSize: "64px", marginBottom: "16px" }}>🔓</div>
-              <h1 style={{ color: "#FFFFFF", fontSize: "32px", fontWeight: 800, margin: "0 0 12px", lineHeight: 1.2 }}>
-                ¿Qué sabe un sitio web sobre ti?
-              </h1>
-              <p style={{ color: "#94A3B8", fontSize: "16px", lineHeight: 1.6, margin: "0 0 8px" }}>
-                Con solo abrir esta página, ya tenemos acceso a decenas de datos sobre tu dispositivo, navegador, hardware y comportamiento.
-              </p>
-              <p style={{ color: "#64748B", fontSize: "13px", lineHeight: 1.5, margin: "0 0 40px" }}>
-                Este ejercicio es 100% educativo. No almacenamos ni transmitimos ningún dato. Todo se ejecuta localmente en tu navegador.
-              </p>
-              <button onClick={startScan} style={{
+        return React.createElement("div", { style: {
+          minHeight: "100vh",
+          background: "linear-gradient(135deg, #0A0E1A 0%, #1A1F36 50%, #0A0E1A 100%)",
+          display: "flex", flexDirection: "column", alignItems: "center",
+          justifyContent: "center", padding: "20px",
+        }},
+          React.createElement("div", { style: { textAlign: "center", maxWidth: "600px" }},
+            React.createElement("div", { style: { fontSize: "64px", marginBottom: "16px" }}, "\uD83D\uDD13"),
+            React.createElement("h1", { style: { color: "#FFFFFF", fontSize: "clamp(24px, 5vw, 36px)", fontWeight: 800, margin: "0 0 12px", lineHeight: 1.2 }},
+              "\u00BFQu\u00E9 sabe un sitio web sobre ti?"),
+            React.createElement("p", { style: { color: "#94A3B8", fontSize: "16px", lineHeight: 1.6, margin: "0 0 8px" }},
+              "Con solo abrir esta p\u00E1gina, ya tenemos acceso a decenas de datos sobre tu dispositivo, navegador, hardware y comportamiento."),
+            React.createElement("p", { style: { color: "#64748B", fontSize: "13px", lineHeight: 1.5, margin: "0 0 40px" }},
+              "Este ejercicio es 100% educativo. No almacenamos ni transmitimos ning\u00FAn dato. Todo se ejecuta localmente en tu navegador."),
+            React.createElement("button", {
+              onClick: startScan,
+              style: {
                 background: "linear-gradient(135deg, #FF3B3B, #FF6B6B)",
                 color: "#FFF", border: "none", padding: "16px 48px",
                 fontSize: "18px", fontWeight: 700, borderRadius: "12px",
                 cursor: "pointer", transition: "all 0.3s",
                 boxShadow: "0 0 30px rgba(255, 59, 59, 0.3)", letterSpacing: "0.5px",
-              }}
-                onMouseOver={(e) => (e.target.style.transform = "scale(1.05)")}
-                onMouseOut={(e) => (e.target.style.transform = "scale(1)")}
-              >
-                🔍 Escanear mi navegador
-              </button>
-              <p style={{ color: "#475569", fontSize: "11px", marginTop: "20px" }}>
-                Presentación de Ciberseguridad — Polígono Capital 2026
-              </p>
-            </div>
-          </div>
+                fontFamily: "inherit",
+              },
+              onMouseOver: function(e) { e.target.style.transform = "scale(1.05)"; },
+              onMouseOut: function(e) { e.target.style.transform = "scale(1)"; },
+            }, "\uD83D\uDD0D Escanear mi navegador"),
+            React.createElement("p", { style: { color: "#475569", fontSize: "11px", marginTop: "20px" }},
+              "Presentaci\u00F3n de Ciberseguridad \u2014 Pol\u00EDgono Capital 2026")
+          )
         );
       }
 
       if (phase === "scanning") {
-        return (
-          <div style={{
-            minHeight: "100vh",
-            background: "linear-gradient(135deg, #0A0E1A 0%, #1A1F36 50%, #0A0E1A 100%)",
-            display: "flex", flexDirection: "column", alignItems: "center",
-            justifyContent: "center", padding: "20px",
-          }}>
-            <div style={{ textAlign: "center", maxWidth: "500px", width: "100%" }}>
-              <div style={{ fontSize: "48px", marginBottom: "24px", animation: "pulse 1.5s ease-in-out infinite" }}>🔎</div>
-              <h2 style={{ color: "#FF3B3B", fontSize: "22px", fontWeight: 700, margin: "0 0 24px" }}>
-                Escaneando tu dispositivo...
-              </h2>
-              <div style={{ background: "rgba(255,255,255,0.05)", borderRadius: "8px", height: "8px", overflow: "hidden", marginBottom: "16px" }}>
-                <div style={{
-                  height: "100%", width: `${scanProgress}%`,
-                  background: "linear-gradient(90deg, #FF3B3B, #00D4FF)",
-                  borderRadius: "8px", transition: "width 0.3s ease",
-                }} />
-              </div>
-              <p style={{ color: "#00D4FF", fontSize: "14px", fontFamily: "'Courier New', monospace", minHeight: "20px" }}>
-                {scanText}
-              </p>
-              <p style={{ color: "#475569", fontSize: "12px", marginTop: "8px" }}>
-                {Math.round(scanProgress)}% completado
-              </p>
-            </div>
-            <style>{`@keyframes pulse { 0%, 100% { transform: scale(1); opacity: 1; } 50% { transform: scale(1.15); opacity: 0.8; } }`}</style>
-          </div>
+        return React.createElement("div", { style: {
+          minHeight: "100vh",
+          background: "linear-gradient(135deg, #0A0E1A 0%, #1A1F36 50%, #0A0E1A 100%)",
+          display: "flex", flexDirection: "column", alignItems: "center",
+          justifyContent: "center", padding: "20px",
+        }},
+          React.createElement("div", { style: { textAlign: "center", maxWidth: "500px", width: "100%" }},
+            React.createElement("div", { style: { fontSize: "48px", marginBottom: "24px", animation: "pulse 1.5s ease-in-out infinite" }}, "\uD83D\uDD0E"),
+            React.createElement("h2", { style: { color: "#FF3B3B", fontSize: "22px", fontWeight: 700, margin: "0 0 24px" }},
+              "Escaneando tu dispositivo..."),
+            React.createElement("div", { style: { background: "rgba(255,255,255,0.05)", borderRadius: "8px", height: "8px", overflow: "hidden", marginBottom: "16px" }},
+              React.createElement("div", { style: {
+                height: "100%", width: scanProgress + "%",
+                background: "linear-gradient(90deg, #FF3B3B, #00D4FF)",
+                borderRadius: "8px", transition: "width 0.3s ease",
+              }})
+            ),
+            React.createElement("p", { style: { color: "#00D4FF", fontSize: "14px", fontFamily: "'Courier New', monospace", minHeight: "20px" }}, scanText),
+            React.createElement("p", { style: { color: "#475569", fontSize: "12px", marginTop: "8px" }}, Math.round(scanProgress) + "% completado")
+          )
         );
       }
 
-      return (
-        <div style={{ minHeight: "100vh", background: "#0A0E1A", color: "#E2E8F0" }}>
-          <div style={{ background: "linear-gradient(135deg, #1A1F36, #0F1629)", borderBottom: "1px solid rgba(255,59,59,0.2)", padding: "20px 24px" }}>
-            <div style={{ maxWidth: "1000px", margin: "0 auto" }}>
-              <div style={{ display: "flex", alignItems: "center", gap: "12px", marginBottom: "8px" }}>
-                <span style={{ fontSize: "28px" }}>⚠️</span>
-                <h1 style={{ color: "#FF3B3B", fontSize: "22px", fontWeight: 800, margin: 0 }}>
-                  Resultados del escaneo
-                </h1>
-              </div>
-              <p style={{ color: "#94A3B8", fontSize: "13px", margin: 0 }}>
-                Todo esto fue recolectado <strong style={{ color: "#FF6B6B" }}>sin tu permiso explícito</strong>, solo con abrir esta página.
-              </p>
-            </div>
-          </div>
-
-          <div style={{ background: "rgba(255,59,59,0.05)", padding: "16px 24px", borderBottom: "1px solid rgba(255,255,255,0.05)" }}>
-            <div style={{ maxWidth: "1000px", margin: "0 auto", display: "flex", gap: "32px", flexWrap: "wrap", alignItems: "center" }}>
-              <div>
-                <div style={{ color: "#FF3B3B", fontSize: "28px", fontWeight: 800 }}>{totalItems}</div>
-                <div style={{ color: "#64748B", fontSize: "11px", textTransform: "uppercase", letterSpacing: "1px" }}>datos expuestos</div>
-              </div>
-              <div>
-                <div style={{ color: "#FFB82E", fontSize: "28px", fontWeight: 800 }}>{highDangerCount}</div>
-                <div style={{ color: "#64748B", fontSize: "11px", textTransform: "uppercase", letterSpacing: "1px" }}>de alto riesgo</div>
-              </div>
-              <div>
-                <div style={{ color: "#00D4FF", fontSize: "28px", fontWeight: 800 }}>6</div>
-                <div style={{ color: "#64748B", fontSize: "11px", textTransform: "uppercase", letterSpacing: "1px" }}>categorías</div>
-              </div>
-              <div style={{ flex: 1, display: "flex", alignItems: "center", justifyContent: "flex-end", minWidth: "250px" }}>
-                <div style={{
-                  background: "rgba(255,59,59,0.1)", border: "1px solid rgba(255,59,59,0.3)",
-                  borderRadius: "8px", padding: "8px 16px", fontSize: "12px", color: "#FF6B6B",
-                }}>
-                  🛡️ Un atacante puede usar esta información para crear un perfil único de tu dispositivo
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <div style={{ maxWidth: "1000px", margin: "0 auto", padding: "24px" }}>
-            <div style={{ display: "flex", gap: "8px", marginBottom: "24px", flexWrap: "wrap" }}>
-              {CATEGORIES.map((cat) => (
-                <button key={cat.key} onClick={() => {
+      // Results phase
+      return React.createElement("div", { style: { minHeight: "100vh", background: "#0A0E1A", color: "#E2E8F0" }},
+        // Header
+        React.createElement("div", { style: { background: "linear-gradient(135deg, #1A1F36, #0F1629)", borderBottom: "1px solid rgba(255,59,59,0.2)", padding: "20px 24px" }},
+          React.createElement("div", { style: { maxWidth: "1000px", margin: "0 auto" }},
+            React.createElement("div", { style: { display: "flex", alignItems: "center", gap: "12px", marginBottom: "8px" }},
+              React.createElement("span", { style: { fontSize: "28px" }}, "\u26A0\uFE0F"),
+              React.createElement("h1", { style: { color: "#FF3B3B", fontSize: "clamp(18px, 4vw, 22px)", fontWeight: 800, margin: 0 }}, "Resultados del escaneo")
+            ),
+            React.createElement("p", { style: { color: "#94A3B8", fontSize: "13px", margin: 0 }},
+              "Todo esto fue recolectado ",
+              React.createElement("strong", { style: { color: "#FF6B6B" }}, "sin tu permiso expl\u00EDcito"),
+              ", solo con abrir esta p\u00E1gina. Toca cualquier dato con \u24D8 para m\u00E1s informaci\u00F3n.")
+          )
+        ),
+        // Stats
+        React.createElement("div", { style: { background: "rgba(255,59,59,0.05)", padding: "16px 24px", borderBottom: "1px solid rgba(255,255,255,0.05)" }},
+          React.createElement("div", { style: { maxWidth: "1000px", margin: "0 auto", display: "flex", gap: "24px", flexWrap: "wrap", alignItems: "center" }},
+            React.createElement("div", null,
+              React.createElement("div", { style: { color: "#FF3B3B", fontSize: "28px", fontWeight: 800 }}, totalItems),
+              React.createElement("div", { style: { color: "#64748B", fontSize: "11px", textTransform: "uppercase", letterSpacing: "1px" }}, "datos expuestos")
+            ),
+            React.createElement("div", null,
+              React.createElement("div", { style: { color: "#FFB82E", fontSize: "28px", fontWeight: 800 }}, highDangerCount),
+              React.createElement("div", { style: { color: "#64748B", fontSize: "11px", textTransform: "uppercase", letterSpacing: "1px" }}, "de alto riesgo")
+            ),
+            React.createElement("div", null,
+              React.createElement("div", { style: { color: "#00D4FF", fontSize: "28px", fontWeight: 800 }}, CATEGORIES.length - 1),
+              React.createElement("div", { style: { color: "#64748B", fontSize: "11px", textTransform: "uppercase", letterSpacing: "1px" }}, "categor\u00EDas")
+            ),
+            React.createElement("div", { style: { flex: 1, display: "flex", alignItems: "center", justifyContent: "flex-end", minWidth: "200px" }},
+              React.createElement("div", { style: { background: "rgba(255,59,59,0.1)", border: "1px solid rgba(255,59,59,0.3)", borderRadius: "8px", padding: "8px 16px", fontSize: "12px", color: "#FF6B6B" }},
+                "\uD83D\uDEE1\uFE0F Un atacante usa esta combinaci\u00F3n para crearte un perfil \u00FAnico")
+            )
+          )
+        ),
+        // Main
+        React.createElement("div", { style: { maxWidth: "1000px", margin: "0 auto", padding: "24px" }},
+          // Tabs
+          React.createElement("div", { style: { display: "flex", gap: "8px", marginBottom: "16px", flexWrap: "wrap", alignItems: "center" }},
+            CATEGORIES.filter(function(cat) {
+              if (cat.key === "hardware_real") return !!hwData;
+              return true;
+            }).map(function(cat) {
+              var isActive = activeCategory === cat.key;
+              var isBlocked = cat.key === "blocked";
+              var isHwReal = cat.key === "hardware_real";
+              var accentColor = isBlocked ? "#10B981" : (isHwReal ? "#FF3B3B" : "#00D4FF");
+              return React.createElement("button", {
+                key: cat.key,
+                onClick: function() {
                   setActiveCategory(cat.key);
                   setRevealed(false);
-                  setTimeout(() => setRevealed(true), 100);
-                }} style={{
-                  background: activeCategory === cat.key ? "rgba(0,212,255,0.15)" : "rgba(255,255,255,0.03)",
-                  border: `1px solid ${activeCategory === cat.key ? "#00D4FF" : "rgba(255,255,255,0.08)"}`,
-                  color: activeCategory === cat.key ? "#00D4FF" : "#94A3B8",
+                  setTimeout(function() { setRevealed(true); }, 100);
+                },
+                style: {
+                  background: isActive ? (accentColor + "26") : "rgba(255,255,255,0.03)",
+                  border: "1px solid " + (isActive ? accentColor : "rgba(255,255,255,0.08)"),
+                  color: isActive ? accentColor : "#94A3B8",
                   padding: "8px 16px", borderRadius: "8px", cursor: "pointer",
-                  fontSize: "13px", fontWeight: activeCategory === cat.key ? 700 : 400,
+                  fontSize: "13px", fontWeight: isActive ? 700 : 400,
                   transition: "all 0.2s", fontFamily: "inherit",
-                }}>
-                  {cat.label}
-                </button>
-              ))}
-            </div>
-
-            <div style={{
-              background: "rgba(255,255,255,0.02)", borderRadius: "12px",
-              border: "1px solid rgba(255,255,255,0.06)", padding: "8px",
-            }}>
-              {data && data[activeCategory]?.map((item, i) => (
-                <DataRow key={i} item={item} index={i} revealed={revealed} />
-              ))}
-            </div>
-
-            <div style={{
-              marginTop: "32px",
-              background: "linear-gradient(135deg, rgba(255,59,59,0.08), rgba(0,212,255,0.08))",
-              borderRadius: "12px", padding: "24px",
-              border: "1px solid rgba(255,255,255,0.06)", textAlign: "center",
-            }}>
-              <h3 style={{ color: "#FFFFFF", fontSize: "18px", margin: "0 0 8px" }}>
-                🤔 ¿Y ahora qué hago?
-              </h3>
-              <p style={{ color: "#94A3B8", fontSize: "14px", lineHeight: 1.6, margin: "0 0 16px", maxWidth: "700px", marginLeft: "auto", marginRight: "auto" }}>
-                Imagina que un correo de phishing te lleva a una página como esta. En segundos, un atacante
-                tendría suficiente información para identificarte de forma única entre millones de usuarios,
-                incluso sin cookies. Esto se llama <strong style={{ color: "#00D4FF" }}>Browser Fingerprinting</strong>.
-              </p>
-              <div style={{ display: "flex", gap: "16px", justifyContent: "center", flexWrap: "wrap", fontSize: "13px" }}>
-                <span style={{ color: "#00D4FF" }}>✅ Usa extensiones de privacidad</span>
-                <span style={{ color: "#00D4FF" }}>✅ Mantén tu navegador actualizado</span>
-                <span style={{ color: "#00D4FF" }}>✅ No abras links sospechosos</span>
-              </div>
-              <p style={{ color: "#475569", fontSize: "11px", marginTop: "20px" }}>
-                Polígono Capital — Presentación de Ciberseguridad 2026 | Ningún dato fue almacenado ni transmitido
-              </p>
-            </div>
-          </div>
-        </div>
+                  animation: isHwReal && !isActive ? "pulse 2s ease-in-out infinite" : "none",
+                }
+              }, cat.label + (function() {
+                if (cat.key === "hardware_real" && hwData) return " (" + hwData.length + ")";
+                if (data && data[cat.key]) return " (" + data[cat.key].length + ")";
+                return "";
+              })());
+            })
+          ),
+          // Paste hardware code button/section
+          React.createElement("div", { style: { marginBottom: "16px" }},
+            !showPaste ? React.createElement("button", {
+              onClick: function() { setShowPaste(true); },
+              style: {
+                background: hwData ? "rgba(16,185,129,0.1)" : "linear-gradient(135deg, rgba(255,59,59,0.15), rgba(255,107,107,0.1))",
+                border: "1px solid " + (hwData ? "rgba(16,185,129,0.3)" : "rgba(255,59,59,0.3)"),
+                color: hwData ? "#10B981" : "#FF6B6B",
+                padding: "10px 20px", borderRadius: "8px", cursor: "pointer",
+                fontSize: "13px", fontWeight: 600, fontFamily: "inherit",
+                transition: "all 0.2s", width: "100%", textAlign: "left",
+              }
+            }, hwData ? "\u2705 Hardware escaneado — clic para actualizar codigo" : "\uD83D\uDCBB \u00BFTienes el codigo del script de PowerShell? Haz clic para pegarlo")
+            : React.createElement("div", { style: {
+                background: "rgba(255,59,59,0.05)", border: "1px solid rgba(255,59,59,0.2)",
+                borderRadius: "12px", padding: "20px",
+              }},
+              React.createElement("div", { style: { display: "flex", alignItems: "center", gap: "8px", marginBottom: "12px" }},
+                React.createElement("span", { style: { fontSize: "20px" }}, "\uD83D\uDCBB"),
+                React.createElement("h3", { style: { color: "#FF6B6B", fontSize: "16px", fontWeight: 700, margin: 0 }}, "Pega el codigo del escaneo de hardware"),
+                React.createElement("button", {
+                  onClick: function() { setShowPaste(false); setHwError(""); },
+                  style: { marginLeft: "auto", background: "none", border: "none", color: "#64748B", cursor: "pointer", fontSize: "18px", fontFamily: "inherit" }
+                }, "\u2715")
+              ),
+              React.createElement("p", { style: { color: "#94A3B8", fontSize: "12px", marginBottom: "12px" }},
+                "Ejecuta el script escaneo-hardware.ps1 en PowerShell. El codigo se copia automaticamente al portapapeles."),
+              React.createElement("textarea", {
+                value: pasteInput,
+                onChange: function(e) { setPasteInput(e.target.value); },
+                onPaste: function(e) {
+                  setTimeout(function() {
+                    var val = e.target.value;
+                    if (val && val.length > 50) {
+                      setPasteInput(val);
+                      var decoded = decodeHardwareCode(val);
+                      if (decoded && decoded.length > 0) {
+                        setHwData(decoded);
+                        setShowPaste(false);
+                        setHwError("");
+                        setActiveCategory("hardware_real");
+                        setRevealed(false);
+                        setTimeout(function() { setRevealed(true); }, 100);
+                      }
+                    }
+                  }, 100);
+                },
+                placeholder: "Pega el codigo aqui (Ctrl+V)...",
+                style: {
+                  width: "100%", minHeight: "80px", background: "rgba(0,0,0,0.3)",
+                  border: "1px solid rgba(255,255,255,0.1)", borderRadius: "8px",
+                  color: "#E2E8F0", padding: "12px", fontSize: "12px",
+                  fontFamily: "'Courier New', monospace", resize: "vertical",
+                },
+              }),
+              hwError ? React.createElement("p", { style: { color: "#FF3B3B", fontSize: "12px", marginTop: "8px" }}, "\u274C " + hwError) : null,
+              React.createElement("button", {
+                onClick: handlePasteSubmit,
+                style: {
+                  marginTop: "12px", background: "linear-gradient(135deg, #FF3B3B, #FF6B6B)",
+                  color: "#FFF", border: "none", padding: "10px 24px",
+                  fontSize: "14px", fontWeight: 700, borderRadius: "8px",
+                  cursor: "pointer", fontFamily: "inherit",
+                }
+              }, "\uD83D\uDD13 Decodificar datos")
+            )
+          ),
+          // Blocked banner
+          activeCategory === "blocked" ? React.createElement("div", { style: {
+            background: "rgba(16,185,129,0.08)", borderRadius: "8px", padding: "16px",
+            marginBottom: "16px", border: "1px solid rgba(16,185,129,0.2)",
+          }},
+            React.createElement("p", { style: { color: "#10B981", fontSize: "14px", margin: 0 }},
+              "\uD83D\uDD12 Estos datos ",
+              React.createElement("strong", null, "NO son accesibles"),
+              " desde un navegador web, pero ",
+              React.createElement("strong", { style: { color: "#FF6B6B" }}, "S\u00CD pueden verse"),
+              " con software instalado en tu computadora (como un script de PowerShell o una app maliciosa como TEMU/Pinduoduo).",
+              !hwData ? React.createElement("span", null, " Ejecuta el script de PowerShell para comprobarlo.") : null)
+          ) : null,
+          // Hardware real banner
+          activeCategory === "hardware_real" ? React.createElement("div", { style: {
+            background: "rgba(255,59,59,0.08)", borderRadius: "8px", padding: "16px",
+            marginBottom: "16px", border: "1px solid rgba(255,59,59,0.2)",
+          }},
+            React.createElement("p", { style: { color: "#FF6B6B", fontSize: "14px", margin: 0 }},
+              "\uD83D\uDEA8 Estos son los datos ",
+              React.createElement("strong", null, "REALES"),
+              " de tu hardware, extra\u00EDdos por el script de PowerShell. Compara con lo que el navegador report\u00F3: la RAM real, el modelo exacto, tu n\u00FAmero de serie, direcciones MAC... ",
+              React.createElement("strong", null, "un malware tiene acceso a TODO esto."))
+          ) : null,
+          // Data rows
+          React.createElement("div", { style: { background: "rgba(255,255,255,0.02)", borderRadius: "12px", border: "1px solid rgba(255,255,255,0.06)", padding: "8px" }},
+            (function() {
+              var items = activeCategory === "hardware_real" ? hwData : (data && data[activeCategory]);
+              return items ? items.map(function(item, i) {
+                return React.createElement(DataRow, { key: i, item: item, index: i, revealed: revealed });
+              }) : null;
+            })()
+          ),
+          // Footer
+          React.createElement("div", { style: {
+            marginTop: "32px",
+            background: "linear-gradient(135deg, rgba(255,59,59,0.08), rgba(0,212,255,0.08))",
+            borderRadius: "12px", padding: "24px",
+            border: "1px solid rgba(255,255,255,0.06)", textAlign: "center",
+          }},
+            React.createElement("h3", { style: { color: "#FFFFFF", fontSize: "18px", margin: "0 0 8px" }},
+              "\uD83E\uDD14 \u00BFY ahora qu\u00E9 hago?"),
+            React.createElement("p", { style: { color: "#94A3B8", fontSize: "14px", lineHeight: 1.6, margin: "0 0 16px", maxWidth: "700px", marginLeft: "auto", marginRight: "auto" }},
+              "Imagina que un correo de phishing te lleva a una p\u00E1gina como esta. En segundos, un atacante tendr\u00EDa suficiente informaci\u00F3n para identificarte de forma \u00FAnica entre millones de usuarios, incluso sin cookies. Esto se llama ",
+              React.createElement("strong", { style: { color: "#00D4FF" }}, "Browser Fingerprinting"),
+              ". Y si instalas una app maliciosa o ejecutas un archivo sospechoso, tiene acceso a ",
+              React.createElement("em", null, "todo tu hardware, archivos y red"),
+              "."),
+            React.createElement("div", { style: { display: "flex", gap: "12px", justifyContent: "center", flexWrap: "wrap", fontSize: "13px" }},
+              React.createElement("span", { style: { color: "#10B981" }}, "\u2705 Revisa permisos de tus apps"),
+              React.createElement("span", { style: { color: "#10B981" }}, "\u2705 Usa extensiones de privacidad"),
+              React.createElement("span", { style: { color: "#10B981" }}, "\u2705 Mant\u00E9n todo actualizado"),
+              React.createElement("span", { style: { color: "#10B981" }}, "\u2705 No abras links sospechosos")
+            ),
+            React.createElement("p", { style: { color: "#475569", fontSize: "11px", marginTop: "20px" }},
+              "Pol\u00EDgono Capital \u2014 Presentaci\u00F3n de Ciberseguridad 2026 | Ning\u00FAn dato fue almacenado ni transmitido")
+          )
+        )
       );
     }
 
-    ReactDOM.createRoot(document.getElementById("root")).render(<App />);
+    ReactDOM.createRoot(document.getElementById("root")).render(React.createElement(App));
   </script>
 </body>
 </html>
