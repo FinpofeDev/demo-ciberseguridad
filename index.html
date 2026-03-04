@@ -1,0 +1,427 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>¿Qué sabe un sitio web sobre ti? — Polígono Capital</title>
+  <meta name="description" content="Demostración interactiva de Browser Fingerprinting - Ciberseguridad Polígono Capital 2026" />
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🔓</text></svg>" />
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body { background: #0A0E1A; font-family: 'Segoe UI', system-ui, -apple-system, sans-serif; }
+    #root { min-height: 100vh; }
+  </style>
+</head>
+<body>
+  <div id="root"></div>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.9/babel.min.js"></script>
+  <script type="text/babel">
+    const { useState, useEffect } = React;
+
+    const CATEGORIES = [
+      { key: "device", label: "📱 Dispositivo", icon: "💻" },
+      { key: "network", label: "🌐 Red y Ubicación", icon: "📍" },
+      { key: "browser", label: "🔍 Navegador", icon: "🌐" },
+      { key: "hardware", label: "⚙️ Hardware", icon: "🖥️" },
+      { key: "behavior", label: "👁️ Comportamiento", icon: "🕵️" },
+      { key: "media", label: "🎤 Sensores y Media", icon: "📷" },
+    ];
+
+    function getBrowserData() {
+      const nav = navigator;
+      const scr = screen;
+      const w = window;
+
+      let canvasHash = "No disponible";
+      try {
+        const canvas = document.createElement("canvas");
+        const ctx = canvas.getContext("2d");
+        canvas.width = 200; canvas.height = 50;
+        ctx.textBaseline = "top";
+        ctx.font = "14px Arial";
+        ctx.fillStyle = "#f60"; ctx.fillRect(125, 1, 62, 20);
+        ctx.fillStyle = "#069"; ctx.fillText("fingerprint", 2, 15);
+        ctx.fillStyle = "rgba(102,204,0,0.7)"; ctx.fillText("canvas", 4, 17);
+        const dataUrl = canvas.toDataURL();
+        let hash = 0;
+        for (let i = 0; i < dataUrl.length; i++) {
+          const char = dataUrl.charCodeAt(i);
+          hash = ((hash << 5) - hash) + char;
+          hash |= 0;
+        }
+        canvasHash = Math.abs(hash).toString(16).toUpperCase();
+      } catch (e) {}
+
+      let webglVendor = "No disponible", webglRenderer = "No disponible";
+      try {
+        const canvas = document.createElement("canvas");
+        const gl = canvas.getContext("webgl") || canvas.getContext("experimental-webgl");
+        if (gl) {
+          const debugInfo = gl.getExtension("WEBGL_debug_renderer_info");
+          if (debugInfo) {
+            webglVendor = gl.getParameter(debugInfo.UNMASKED_VENDOR_WEBGL);
+            webglRenderer = gl.getParameter(debugInfo.UNMASKED_RENDERER_WEBGL);
+          }
+        }
+      } catch (e) {}
+
+      let audioCtx = "No disponible";
+      try {
+        const ctx = new (window.AudioContext || window.webkitAudioContext)();
+        audioCtx = `${ctx.sampleRate} Hz | ${ctx.destination.maxChannelCount} canales`;
+        ctx.close();
+      } catch (e) {}
+
+      const conn = nav.connection || nav.mozConnection || nav.webkitConnection;
+      const darkMode = w.matchMedia && w.matchMedia("(prefers-color-scheme: dark)").matches;
+
+      const testFonts = ["Arial", "Courier New", "Georgia", "Times New Roman", "Verdana", "Comic Sans MS", "Impact", "Trebuchet MS", "Palatino", "Lucida Console"];
+      const detectedFonts = [];
+      try {
+        const canvas = document.createElement("canvas");
+        const ctx = canvas.getContext("2d");
+        const testStr = "mmmmmmmmmmlli";
+        ctx.font = "72px monospace";
+        const baseWidth = ctx.measureText(testStr).width;
+        testFonts.forEach((f) => {
+          ctx.font = `72px '${f}', monospace`;
+          if (ctx.measureText(testStr).width !== baseWidth) detectedFonts.push(f);
+        });
+      } catch (e) {}
+
+      return {
+        device: [
+          { label: "Sistema Operativo", value: nav.platform || "Desconocido", danger: "high" },
+          { label: "User Agent completo", value: nav.userAgent, danger: "high" },
+          { label: "Resolución de pantalla", value: `${scr.width} × ${scr.height} px`, danger: "medium" },
+          { label: "Pantalla disponible", value: `${scr.availWidth} × ${scr.availHeight} px`, danger: "low" },
+          { label: "Profundidad de color", value: `${scr.colorDepth} bits`, danger: "low" },
+          { label: "Pixel Ratio (densidad)", value: `${w.devicePixelRatio}x`, danger: "medium" },
+          { label: "Orientación", value: scr.orientation ? scr.orientation.type : "No disponible", danger: "low" },
+          { label: "Modo oscuro activado", value: darkMode ? "✅ Sí" : "❌ No", danger: "medium" },
+          { label: "Pantalla táctil", value: nav.maxTouchPoints > 0 ? `✅ Sí (${nav.maxTouchPoints} puntos)` : "❌ No", danger: "medium" },
+        ],
+        network: [
+          { label: "Idioma principal", value: nav.language, danger: "high" },
+          { label: "Todos los idiomas", value: (nav.languages || []).join(", "), danger: "medium" },
+          { label: "Zona horaria", value: Intl.DateTimeFormat().resolvedOptions().timeZone, danger: "high" },
+          { label: "Offset UTC", value: `UTC${new Date().getTimezoneOffset() > 0 ? "-" : "+"}${Math.abs(new Date().getTimezoneOffset() / 60)}`, danger: "medium" },
+          { label: "Conexión en línea", value: nav.onLine ? "✅ Conectado" : "❌ Desconectado", danger: "low" },
+          { label: "Tipo de conexión", value: conn ? (conn.effectiveType || "Desconocido") : "No disponible", danger: "high" },
+          { label: "Ancho de banda estimado", value: conn ? `~${conn.downlink} Mbps` : "No disponible", danger: "medium" },
+          { label: "Ahorro de datos", value: conn ? (conn.saveData ? "✅ Activado" : "❌ No") : "No disponible", danger: "low" },
+          { label: "Cookies habilitadas", value: nav.cookieEnabled ? "✅ Sí" : "❌ No", danger: "high" },
+          { label: "Do Not Track", value: nav.doNotTrack === "1" ? "✅ Activado" : "❌ Desactivado", danger: "medium" },
+        ],
+        browser: [
+          { label: "Nombre del navegador", value: nav.appName, danger: "medium" },
+          { label: "Versión", value: (nav.appVersion || "").substring(0, 60) + "...", danger: "medium" },
+          { label: "Motor de renderizado", value: nav.product || "Desconocido", danger: "low" },
+          { label: "Número de CPUs lógicas", value: nav.hardwareConcurrency || "No disponible", danger: "high" },
+          { label: "Memoria RAM (aprox.)", value: nav.deviceMemory ? `${nav.deviceMemory} GB` : "No disponible", danger: "high" },
+          { label: "Almacenamiento local", value: typeof localStorage !== "undefined" ? "✅ Disponible" : "❌ No", danger: "medium" },
+          { label: "IndexedDB", value: typeof indexedDB !== "undefined" ? "✅ Disponible" : "❌ No", danger: "low" },
+          { label: "Service Workers", value: "serviceWorker" in nav ? "✅ Soportados" : "❌ No", danger: "low" },
+          { label: "WebSockets", value: "WebSocket" in w ? "✅ Soportados" : "❌ No", danger: "low" },
+        ],
+        hardware: [
+          { label: "GPU (fabricante)", value: webglVendor, danger: "high" },
+          { label: "GPU (modelo)", value: webglRenderer, danger: "high" },
+          { label: "Canvas fingerprint", value: `#${canvasHash}`, danger: "high" },
+          { label: "Audio fingerprint", value: audioCtx, danger: "high" },
+          { label: "Fuentes detectadas", value: detectedFonts.length > 0 ? detectedFonts.join(", ") : "Detección bloqueada", danger: "high" },
+          { label: "Soporte WebGL", value: (() => { try { return document.createElement("canvas").getContext("webgl") ? "✅ Sí" : "❌ No"; } catch(e) { return "❌ No"; } })(), danger: "low" },
+          { label: "Soporte WebGL2", value: (() => { try { return document.createElement("canvas").getContext("webgl2") ? "✅ Sí" : "❌ No"; } catch(e) { return "❌ No"; } })(), danger: "low" },
+        ],
+        behavior: [
+          { label: "Tamaño de ventana", value: `${w.innerWidth} × ${w.innerHeight} px`, danger: "medium" },
+          { label: "Posición de ventana", value: `X: ${w.screenX}, Y: ${w.screenY}`, danger: "medium" },
+          { label: "Barra de scroll", value: `${w.scrollX}, ${w.scrollY}`, danger: "low" },
+          { label: "Historial de páginas", value: `${w.history.length} entradas`, danger: "high" },
+          { label: "Portapapeles API", value: nav.clipboard ? "✅ Accesible" : "❌ No", danger: "high" },
+          { label: "Notificaciones", value: "Notification" in w ? `Estado: ${Notification.permission}` : "No soportadas", danger: "medium" },
+          { label: "Geolocalización API", value: "geolocation" in nav ? "✅ Disponible (requiere permiso)" : "❌ No", danger: "high" },
+          { label: "Bluetooth API", value: "bluetooth" in nav ? "✅ Disponible" : "❌ No disponible", danger: "medium" },
+          { label: "USB API", value: "usb" in nav ? "✅ Disponible" : "❌ No disponible", danger: "medium" },
+        ],
+        media: [
+          { label: "Cámara disponible", value: "mediaDevices" in nav ? "✅ API accesible (requiere permiso)" : "❌ No", danger: "high" },
+          { label: "Micrófono disponible", value: "mediaDevices" in nav ? "✅ API accesible (requiere permiso)" : "❌ No", danger: "high" },
+          { label: "Acelerómetro", value: "Accelerometer" in w ? "✅ Disponible" : "❌ No disponible", danger: "medium" },
+          { label: "Giroscopio", value: "Gyroscope" in w ? "✅ Disponible" : "❌ No disponible", danger: "medium" },
+          { label: "Gamepad API", value: "getGamepads" in nav ? "✅ Disponible" : "❌ No", danger: "low" },
+          { label: "Speech Recognition", value: "webkitSpeechRecognition" in w || "SpeechRecognition" in w ? "✅ Disponible" : "❌ No", danger: "medium" },
+          { label: "Vibración API", value: "vibrate" in nav ? "✅ Disponible" : "❌ No", danger: "low" },
+        ],
+      };
+    }
+
+    function DangerBadge({ level }) {
+      const colors = {
+        high: { bg: "#FF3B3B20", border: "#FF3B3B", text: "#FF3B3B", label: "ALTO" },
+        medium: { bg: "#FFB82E20", border: "#FFB82E", text: "#FFB82E", label: "MEDIO" },
+        low: { bg: "#00D4FF20", border: "#00D4FF", text: "#00D4FF", label: "BAJO" },
+      };
+      const c = colors[level] || colors.low;
+      return (
+        <span style={{
+          background: c.bg, border: `1px solid ${c.border}`, color: c.text,
+          padding: "2px 8px", borderRadius: "4px", fontSize: "10px",
+          fontWeight: 700, letterSpacing: "0.5px", whiteSpace: "nowrap",
+        }}>
+          {c.label}
+        </span>
+      );
+    }
+
+    function DataRow({ item, index, revealed }) {
+      return (
+        <div style={{
+          display: "flex", alignItems: "center", gap: "12px",
+          padding: "10px 16px",
+          background: index % 2 === 0 ? "rgba(255,255,255,0.02)" : "transparent",
+          borderRadius: "6px",
+          opacity: revealed ? 1 : 0,
+          transform: revealed ? "translateX(0)" : "translateX(-20px)",
+          transition: `all 0.4s ease ${index * 0.07}s`,
+          flexWrap: "wrap",
+        }}>
+          <DangerBadge level={item.danger} />
+          <span style={{ color: "#94A3B8", fontSize: "13px", minWidth: "160px", flexShrink: 0 }}>
+            {item.label}
+          </span>
+          <span style={{
+            color: "#E2E8F0", fontSize: "13px",
+            fontFamily: "'Courier New', monospace",
+            wordBreak: "break-all", flex: 1, minWidth: "100px",
+          }}>
+            {item.value?.toString() || "N/A"}
+          </span>
+        </div>
+      );
+    }
+
+    function App() {
+      const [phase, setPhase] = useState("landing");
+      const [scanProgress, setScanProgress] = useState(0);
+      const [scanText, setScanText] = useState("");
+      const [data, setData] = useState(null);
+      const [activeCategory, setActiveCategory] = useState("device");
+      const [revealed, setRevealed] = useState(false);
+      const [totalItems, setTotalItems] = useState(0);
+      const [highDangerCount, setHighDangerCount] = useState(0);
+
+      const startScan = () => {
+        setPhase("scanning");
+        const scanMessages = [
+          "Identificando sistema operativo...",
+          "Leyendo configuración del navegador...",
+          "Detectando hardware (GPU, CPU, RAM)...",
+          "Generando huella digital del canvas...",
+          "Analizando conexión de red...",
+          "Escaneando APIs disponibles...",
+          "Detectando sensores del dispositivo...",
+          "Extrayendo fuentes instaladas...",
+          "Generando fingerprint de audio...",
+          "Compilando reporte final...",
+        ];
+        let step = 0;
+        const interval = setInterval(() => {
+          if (step < scanMessages.length) {
+            setScanText(scanMessages[step]);
+            setScanProgress(((step + 1) / scanMessages.length) * 100);
+            step++;
+          } else {
+            clearInterval(interval);
+            const browserData = getBrowserData();
+            setData(browserData);
+            let total = 0, highCount = 0;
+            Object.values(browserData).forEach((items) => {
+              total += items.length;
+              items.forEach((item) => { if (item.danger === "high") highCount++; });
+            });
+            setTotalItems(total);
+            setHighDangerCount(highCount);
+            setTimeout(() => {
+              setPhase("results");
+              setTimeout(() => setRevealed(true), 300);
+            }, 500);
+          }
+        }, 400);
+      };
+
+      if (phase === "landing") {
+        return (
+          <div style={{
+            minHeight: "100vh",
+            background: "linear-gradient(135deg, #0A0E1A 0%, #1A1F36 50%, #0A0E1A 100%)",
+            display: "flex", flexDirection: "column", alignItems: "center",
+            justifyContent: "center", padding: "20px",
+          }}>
+            <div style={{ textAlign: "center", maxWidth: "600px" }}>
+              <div style={{ fontSize: "64px", marginBottom: "16px" }}>🔓</div>
+              <h1 style={{ color: "#FFFFFF", fontSize: "32px", fontWeight: 800, margin: "0 0 12px", lineHeight: 1.2 }}>
+                ¿Qué sabe un sitio web sobre ti?
+              </h1>
+              <p style={{ color: "#94A3B8", fontSize: "16px", lineHeight: 1.6, margin: "0 0 8px" }}>
+                Con solo abrir esta página, ya tenemos acceso a decenas de datos sobre tu dispositivo, navegador, hardware y comportamiento.
+              </p>
+              <p style={{ color: "#64748B", fontSize: "13px", lineHeight: 1.5, margin: "0 0 40px" }}>
+                Este ejercicio es 100% educativo. No almacenamos ni transmitimos ningún dato. Todo se ejecuta localmente en tu navegador.
+              </p>
+              <button onClick={startScan} style={{
+                background: "linear-gradient(135deg, #FF3B3B, #FF6B6B)",
+                color: "#FFF", border: "none", padding: "16px 48px",
+                fontSize: "18px", fontWeight: 700, borderRadius: "12px",
+                cursor: "pointer", transition: "all 0.3s",
+                boxShadow: "0 0 30px rgba(255, 59, 59, 0.3)", letterSpacing: "0.5px",
+              }}
+                onMouseOver={(e) => (e.target.style.transform = "scale(1.05)")}
+                onMouseOut={(e) => (e.target.style.transform = "scale(1)")}
+              >
+                🔍 Escanear mi navegador
+              </button>
+              <p style={{ color: "#475569", fontSize: "11px", marginTop: "20px" }}>
+                Presentación de Ciberseguridad — Polígono Capital 2026
+              </p>
+            </div>
+          </div>
+        );
+      }
+
+      if (phase === "scanning") {
+        return (
+          <div style={{
+            minHeight: "100vh",
+            background: "linear-gradient(135deg, #0A0E1A 0%, #1A1F36 50%, #0A0E1A 100%)",
+            display: "flex", flexDirection: "column", alignItems: "center",
+            justifyContent: "center", padding: "20px",
+          }}>
+            <div style={{ textAlign: "center", maxWidth: "500px", width: "100%" }}>
+              <div style={{ fontSize: "48px", marginBottom: "24px", animation: "pulse 1.5s ease-in-out infinite" }}>🔎</div>
+              <h2 style={{ color: "#FF3B3B", fontSize: "22px", fontWeight: 700, margin: "0 0 24px" }}>
+                Escaneando tu dispositivo...
+              </h2>
+              <div style={{ background: "rgba(255,255,255,0.05)", borderRadius: "8px", height: "8px", overflow: "hidden", marginBottom: "16px" }}>
+                <div style={{
+                  height: "100%", width: `${scanProgress}%`,
+                  background: "linear-gradient(90deg, #FF3B3B, #00D4FF)",
+                  borderRadius: "8px", transition: "width 0.3s ease",
+                }} />
+              </div>
+              <p style={{ color: "#00D4FF", fontSize: "14px", fontFamily: "'Courier New', monospace", minHeight: "20px" }}>
+                {scanText}
+              </p>
+              <p style={{ color: "#475569", fontSize: "12px", marginTop: "8px" }}>
+                {Math.round(scanProgress)}% completado
+              </p>
+            </div>
+            <style>{`@keyframes pulse { 0%, 100% { transform: scale(1); opacity: 1; } 50% { transform: scale(1.15); opacity: 0.8; } }`}</style>
+          </div>
+        );
+      }
+
+      return (
+        <div style={{ minHeight: "100vh", background: "#0A0E1A", color: "#E2E8F0" }}>
+          <div style={{ background: "linear-gradient(135deg, #1A1F36, #0F1629)", borderBottom: "1px solid rgba(255,59,59,0.2)", padding: "20px 24px" }}>
+            <div style={{ maxWidth: "1000px", margin: "0 auto" }}>
+              <div style={{ display: "flex", alignItems: "center", gap: "12px", marginBottom: "8px" }}>
+                <span style={{ fontSize: "28px" }}>⚠️</span>
+                <h1 style={{ color: "#FF3B3B", fontSize: "22px", fontWeight: 800, margin: 0 }}>
+                  Resultados del escaneo
+                </h1>
+              </div>
+              <p style={{ color: "#94A3B8", fontSize: "13px", margin: 0 }}>
+                Todo esto fue recolectado <strong style={{ color: "#FF6B6B" }}>sin tu permiso explícito</strong>, solo con abrir esta página.
+              </p>
+            </div>
+          </div>
+
+          <div style={{ background: "rgba(255,59,59,0.05)", padding: "16px 24px", borderBottom: "1px solid rgba(255,255,255,0.05)" }}>
+            <div style={{ maxWidth: "1000px", margin: "0 auto", display: "flex", gap: "32px", flexWrap: "wrap", alignItems: "center" }}>
+              <div>
+                <div style={{ color: "#FF3B3B", fontSize: "28px", fontWeight: 800 }}>{totalItems}</div>
+                <div style={{ color: "#64748B", fontSize: "11px", textTransform: "uppercase", letterSpacing: "1px" }}>datos expuestos</div>
+              </div>
+              <div>
+                <div style={{ color: "#FFB82E", fontSize: "28px", fontWeight: 800 }}>{highDangerCount}</div>
+                <div style={{ color: "#64748B", fontSize: "11px", textTransform: "uppercase", letterSpacing: "1px" }}>de alto riesgo</div>
+              </div>
+              <div>
+                <div style={{ color: "#00D4FF", fontSize: "28px", fontWeight: 800 }}>6</div>
+                <div style={{ color: "#64748B", fontSize: "11px", textTransform: "uppercase", letterSpacing: "1px" }}>categorías</div>
+              </div>
+              <div style={{ flex: 1, display: "flex", alignItems: "center", justifyContent: "flex-end", minWidth: "250px" }}>
+                <div style={{
+                  background: "rgba(255,59,59,0.1)", border: "1px solid rgba(255,59,59,0.3)",
+                  borderRadius: "8px", padding: "8px 16px", fontSize: "12px", color: "#FF6B6B",
+                }}>
+                  🛡️ Un atacante puede usar esta información para crear un perfil único de tu dispositivo
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div style={{ maxWidth: "1000px", margin: "0 auto", padding: "24px" }}>
+            <div style={{ display: "flex", gap: "8px", marginBottom: "24px", flexWrap: "wrap" }}>
+              {CATEGORIES.map((cat) => (
+                <button key={cat.key} onClick={() => {
+                  setActiveCategory(cat.key);
+                  setRevealed(false);
+                  setTimeout(() => setRevealed(true), 100);
+                }} style={{
+                  background: activeCategory === cat.key ? "rgba(0,212,255,0.15)" : "rgba(255,255,255,0.03)",
+                  border: `1px solid ${activeCategory === cat.key ? "#00D4FF" : "rgba(255,255,255,0.08)"}`,
+                  color: activeCategory === cat.key ? "#00D4FF" : "#94A3B8",
+                  padding: "8px 16px", borderRadius: "8px", cursor: "pointer",
+                  fontSize: "13px", fontWeight: activeCategory === cat.key ? 700 : 400,
+                  transition: "all 0.2s", fontFamily: "inherit",
+                }}>
+                  {cat.label}
+                </button>
+              ))}
+            </div>
+
+            <div style={{
+              background: "rgba(255,255,255,0.02)", borderRadius: "12px",
+              border: "1px solid rgba(255,255,255,0.06)", padding: "8px",
+            }}>
+              {data && data[activeCategory]?.map((item, i) => (
+                <DataRow key={i} item={item} index={i} revealed={revealed} />
+              ))}
+            </div>
+
+            <div style={{
+              marginTop: "32px",
+              background: "linear-gradient(135deg, rgba(255,59,59,0.08), rgba(0,212,255,0.08))",
+              borderRadius: "12px", padding: "24px",
+              border: "1px solid rgba(255,255,255,0.06)", textAlign: "center",
+            }}>
+              <h3 style={{ color: "#FFFFFF", fontSize: "18px", margin: "0 0 8px" }}>
+                🤔 ¿Y ahora qué hago?
+              </h3>
+              <p style={{ color: "#94A3B8", fontSize: "14px", lineHeight: 1.6, margin: "0 0 16px", maxWidth: "700px", marginLeft: "auto", marginRight: "auto" }}>
+                Imagina que un correo de phishing te lleva a una página como esta. En segundos, un atacante
+                tendría suficiente información para identificarte de forma única entre millones de usuarios,
+                incluso sin cookies. Esto se llama <strong style={{ color: "#00D4FF" }}>Browser Fingerprinting</strong>.
+              </p>
+              <div style={{ display: "flex", gap: "16px", justifyContent: "center", flexWrap: "wrap", fontSize: "13px" }}>
+                <span style={{ color: "#00D4FF" }}>✅ Usa extensiones de privacidad</span>
+                <span style={{ color: "#00D4FF" }}>✅ Mantén tu navegador actualizado</span>
+                <span style={{ color: "#00D4FF" }}>✅ No abras links sospechosos</span>
+              </div>
+              <p style={{ color: "#475569", fontSize: "11px", marginTop: "20px" }}>
+                Polígono Capital — Presentación de Ciberseguridad 2026 | Ningún dato fue almacenado ni transmitido
+              </p>
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    ReactDOM.createRoot(document.getElementById("root")).render(<App />);
+  </script>
+</body>
+</html>
